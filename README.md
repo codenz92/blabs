@@ -80,10 +80,10 @@ That puts `blabs` in the folder you're in. Run it with `./blabs`, or move it som
 
 The same files are on the [releases page](https://github.com/codenz92/blabs/releases/latest), but macOS and Windows may warn you about ones you download in a browser, because they aren't signed by a registered developer. GitHub builds them from this code, and `gh attestation verify blabs-macos.tar.gz --repo codenz92/blabs` checks that.
 
-Or build it yourself, with Rust:
+Or, if you have Rust, build it yourself:
 
 ```
-cargo install --git https://github.com/codenz92/blabs
+cargo install blabs
 ```
 
 ## Fix what it finds
