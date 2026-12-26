@@ -1,0 +1,126 @@
+# Push a tag like v0.2.0 to publish that version. Started by hand, it builds and checks everything but publishes nothing.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-latest, targets: aarch64-apple-darwin x86_64-apple-darwin }
+          # musl, so they run on old versions of Linux too.
+          - { name: linux-x86_64, os: ubuntu-latest, targets: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, targets: aarch64-unknown-linux-musl }
+          # crt-static, so it doesn't need Microsoft's Visual C++ download.
+          - { name: windows, os: windows-latest, targets: x86_64-pc-windows-msvc, flags: -C target-feature=+crt-static }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGETS: ${{ matrix.targets }}
+      FLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        run: |
+          export RUSTFLAGS="--remap-path-prefix ${USERPROFILE:-$HOME}=~ $FLAGS"
+          mkdir out
+          for target in $TARGETS; do
+            rustup target add "$target"
+            cargo test --release --locked --target "$target"
+            cargo build --release --locked --target "$target"
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            lipo -create -output out/blabs target/*-apple-darwin/release/blabs
+            codesign --force --sign - --identifier blabs out/blabs
+            codesign --verify --strict --all-architectures out/blabs
+            arch -x86_64 out/blabs --version
+          else
+            cp "target/$TARGETS/release/blabs" out/
+          fi
+          out/blabs --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.name }}
+          path: out
+          if-no-files-found: error
+
+  pack:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: built-*
+          path: built
+      - name: Pack
+        run: |
+          mkdir ready
+          when=$(git log -1 --format=%ct)
+          for name in macos linux-x86_64 linux-arm64; do
+            cp LICENSE "built/built-$name/"
+            chmod 755 "built/built-$name/blabs"
+            # A tar keeps the username of whoever packed it, so say it was nobody.
+            tar -C "built/built-$name" --owner=0 --group=0 --numeric-owner --mtime="@$when" \
+              -czf "ready/blabs-$name.tar.gz" blabs LICENSE
+          done
+          cp LICENSE built/built-windows/
+          zip -jX ready/blabs-windows.zip built/built-windows/blabs.exe built/built-windows/LICENSE
+          (cd ready && sha256sum -- * > sha256sums.txt && cat sha256sums.txt)
+      - name: Check
+        run: |
+          mkdir try
+          tar -C try -xzf ready/blabs-linux-x86_64.tar.gz blabs
+          version=$(try/blabs --version)
+          echo "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$version" != "blabs ${GITHUB_REF_NAME#v}" ]; then
+            echo "the tag says $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if grep -qi vcruntime built/built-windows/blabs.exe; then
+            echo "the Windows one needs Visual C++"
+            exit 1
+          fi
+          # None of them should give anything away.
+          try/blabs --list ready
+          try/blabs --list --user runneradmin ready
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ready
+          path: ready
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ready
+          path: ready
+      # Proof that these were built here, from this code: gh attestation verify <file> --repo codenz92/blabs
+      - uses: actions/attest@v4
+        with:
+          subject-path: ready/*
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v want="## ${GITHUB_REF_NAME#v}" '/^## /{on = $0 == want; next} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "nothing in CHANGELOG.md about $GITHUB_REF_NAME"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" ready/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
