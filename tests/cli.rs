@@ -15,7 +15,7 @@ fn blabs(args: &[&str], path: &PathBuf) -> (i32, String) {
 fn finds_you_and_hides_your_name() {
     let (code, out) = blabs(&["--list"], &file("guilty", b"\x7fELF\0/Users/sam/dev/x.c\0"));
     assert_eq!(code, 1);
-    assert!(out.contains("this file knows who you are") && out.contains("/Users/█████/dev/x.c"), "{out}");
+    assert!(out.contains("this file knows who you are") && out.contains("/Users/*****/dev/x.c"), "{out}");
     assert!(!out.contains("sam"), "{out}");
 }
 
@@ -55,5 +55,5 @@ fn looks_for_extra_text() {
 fn other_peoples_emails_dont_count() {
     let (code, out) = blabs(&["--list"], &file("emails", b"by kim@corp.test\0"));
     assert_eq!(code, 0);
-    assert!(out.contains("other emails   1 place") && out.contains("by █████@corp.test"), "{out}");
+    assert!(out.contains("other emails   1 place") && out.contains("by *****@corp.test"), "{out}");
 }

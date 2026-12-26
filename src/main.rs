@@ -10,7 +10,7 @@ folder, real name, computer name and email, and any keys left inside.
 usage: blabs [options] <file>...
 
   --list         show every place, not only the counts
-  --show         don't black out private things
+  --show         don't hide private things
   --also <text>  look for this too, can be used more than once
   --user <name>  look for this username instead of yours
   --help, --version

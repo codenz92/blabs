@@ -3,7 +3,7 @@
 use std::{ops::Range, thread};
 
 /// Printed in place of anything private. Always the same width, so it doesn't give away the length.
-pub const MASK: &str = "█████";
+pub const MASK: &str = "*****";
 
 /// Stands in for a letter outside ASCII when UTF-16 is squashed to one byte each. Never valid in real text.
 const WIDE_LETTER: u8 = 0xff;
@@ -86,7 +86,7 @@ pub struct Hit {
     pub yours: bool,
     /// What was found, with a little of the text around it.
     pub text: String,
-    /// The same, with everything private blacked out.
+    /// The same, with everything private starred out.
     pub masked: String,
 }
 
@@ -299,7 +299,7 @@ fn context(data: &[u8], range: &Range<usize>) -> Range<usize> {
     range.start - before..range.end + after
 }
 
-/// `range` as text, with every part that overlaps `hide` blacked out. `hide` must come from `merge`.
+/// `range` as text, with every part that overlaps `hide` starred out. `hide` must come from `merge`.
 fn masked(data: &[u8], range: Range<usize>, hide: &[Range<usize>]) -> String {
     let mut out = String::new();
     let mut at = range.start;

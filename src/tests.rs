@@ -74,7 +74,7 @@ fn finds_text_stored_two_bytes_per_letter() {
         let hits = scan(&data, &sam());
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].offset, hits[0].yours), (pad, true));
-        assert_eq!(hits[0].masked, "C:\\Users\\█████\\x.c");
+        assert_eq!(hits[0].masked, "C:\\Users\\*****\\x.c");
     }
 }
 
@@ -112,7 +112,7 @@ fn hides_everything_private_in_everything_it_prints() {
             "{low}"
         );
     }
-    assert_eq!(hits[0].masked, "/Users/█████/█████tool/kim.c");
+    assert_eq!(hits[0].masked, "/Users/*****/*****tool/kim.c");
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn cutting_a_key_short_doesnt_show_the_rest() {
     let text = format!("{}  sam", fake("ghp_", 60));
     let hits = scan(text.as_bytes(), &sam());
     assert_eq!(hits[1].kind, Kind::Username);
-    assert_eq!(hits[1].masked, "█████  █████");
+    assert_eq!(hits[1].masked, "*****  *****");
 }
 
 #[test]

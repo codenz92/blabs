@@ -5,14 +5,14 @@ Finds what a program gives away about you before you ship it.
 ```
 $ blabs --list target/release/myapp
 home folders   1 place
-  0x00042f6c  /Users/█████/.cargo/registry/src/some-crate/lib.rs
+  0x00042f6c  /Users/*****/.cargo/registry/src/some-crate/lib.rs
 username       none
 real name      none
 computer name  1 place
-  0x00051a20  built on █████
+  0x00051a20  built on *****
 your email     none
 keys           1 place
-  0x00051b08  token=ghp_█████
+  0x00051b08  token=ghp_*****
 other emails   none
 result         this file knows who you are, and has a key in it
 ```
@@ -24,7 +24,7 @@ It looks for:
 - API keys and private keys: AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm, PEM
 - anything else you ask for, with `--also "project name"`
 
-It works out who you are from your computer, and sends nothing anywhere. (On a work PC, Windows itself may ask your company's server for your name.) Private things are blacked out, so you can share the output. Use `--show` to see them. File names you type are printed as they are.
+It works out who you are from your computer, and sends nothing anywhere. (On a work PC, Windows itself may ask your company's server for your name.) Private things are starred out, so you can share the output. Use `--show` to see them. File names you type are printed as they are.
 
 ## Install
 
