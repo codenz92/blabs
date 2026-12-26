@@ -101,6 +101,14 @@ fn looks_at_names() {
 }
 
 #[test]
+fn a_folder_called_home_is_not_a_home_folder() {
+    let page = zip(&[plain("src/pages/home/menu/index.js", b"hi")]);
+    expect(&file("page.zip", &page), 0, &["home folders   none", "nothing found"]);
+    let backup = zip(&[plain("home/kim/notes.txt", b"hi")]);
+    expect(&file("backup.zip", &backup), 1, &["home folders   1 place", "in its name"]);
+}
+
+#[test]
 fn says_what_it_couldnt_open() {
     let locked = File { flags: 1, ..plain("a", b"??") };
     let zstd = File { method: 93, ..plain("b", b"??") };

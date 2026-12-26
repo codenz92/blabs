@@ -1,11 +1,11 @@
 //! Looks through a file or a folder, and everything inside it.
 
 use crate::{
-    emails, find, gzip, homes,
+    emails, ends_path, find, gzip, homes,
     inflate::TOO_BIG,
     keys, masked, merge, scan, scan_text, tar,
     zip::{self, Entry, CANT_OPEN},
-    Hit, Me,
+    Hit, Kind, Me,
 };
 use std::{
     fs, io,
@@ -160,7 +160,8 @@ impl Inside<'_> {
             }
         }
         let found = |hit| Found { file: name.to_string(), place: Place::Inside, hit };
-        report.found.extend(scan(&data, self.me).into_iter().map(found));
+        let hits = scan(&data, self.me).into_iter().filter(|hit| !is_web_address(&data, hit));
+        report.found.extend(hits.map(found));
         inside.into_iter().for_each(|(r, _)| report.add(r));
 
         if let Some(inner) = unzipped {
@@ -234,10 +235,40 @@ fn is_closed(data: &[u8]) -> bool {
     bzip2 || dmg || STARTS.iter().any(|start| data.starts_with(start))
 }
 
+/// Whether what looks like a home folder is part of a website, like `quad9.net/home/privacy/` or `/pages/home/menu/`.
+/// Only for other people's folders. Yours is worth knowing about wherever it is.
+fn is_web_address(data: &[u8], hit: &Hit) -> bool {
+    /// Where home folders are sometimes kept, instead of at the top.
+    const PLACES: [&str; 9] = ["mnt", "media", "net", "nfs", "export", "usr", "var", "data", "rootfs"];
+    // Websites hardly ever have /Users/ in them, and never a hidden folder like .cargo.
+    let real = !hit.text.starts_with('/') || hit.text.starts_with("/Users/") || hit.text.contains("/.");
+    if hit.kind != Kind::Home || hit.yours || real {
+        return false;
+    }
+    if !hit.text.starts_with("/home/") {
+        return true; // Real ones are never /users/ or /Home/.
+    }
+    let step = if data.get(hit.offset + 1) == Some(&0) { 2 } else { 1 }; // UTF-16 or not.
+    let back = (1..300).map_while(|i| data.get(hit.offset.checked_sub(i * step)?)).take_while(|b| !ends_path(b));
+    let mut before: Vec<u8> = back.copied().collect();
+    before.reverse();
+    let before = String::from_utf8_lossy(&before);
+    // Programs can store text with no gap after it, so a path can start where a web address ends.
+    if let Some((kind, site)) = before.rsplit_once("://") {
+        return !kind.ends_with("file") && !site.is_empty() && !site.contains('#');
+    }
+    let nothing_in_it = hit.text.ends_with('/') && hit.text.matches('/').count() == 3;
+    // With a dot, it's the end of a file name, and another path starts right after it.
+    let in_a_folder = before.rsplit_once('/').is_some_and(|(_, last)| !last.is_empty() && !last.contains('.'));
+    let place = before.split('/').nth(1).is_some_and(|first| PLACES.contains(&first)) || before.contains(":/");
+    nothing_in_it || in_a_folder && !place
+}
+
 /// Looks at something that was kept about `file`.
 fn look_at_text(text: &str, place: Place, file: &str, me: &Me) -> Report {
-    let hits = scan_text(format!("/{text}").as_bytes(), me, None);
-    let found = hits.into_iter().map(|hit| Found { file: file.to_string(), place, hit }).collect();
+    let data = format!("/{text}").into_bytes();
+    let hits = scan_text(&data, me, None).into_iter().filter(|hit| !is_web_address(&data, hit));
+    let found = hits.map(|hit| Found { file: file.to_string(), place, hit }).collect();
     Report { found, ..Report::default() }
 }
 

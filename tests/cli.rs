@@ -57,3 +57,42 @@ fn other_peoples_emails_dont_count() {
     assert_eq!(code, 0);
     assert!(out.contains("other emails   1 place") && out.contains("by *****@corp.test"), "{out}");
 }
+
+#[test]
+fn web_addresses_are_not_home_folders() {
+    let wide = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let websites = [
+        "https://quad9.net/home/privacy/",
+        "https://quad9.net/home/privacy/now.html",
+        "/cast/home/wallpaper/image",
+        "/home/cid/",
+        "/v1/users/me/keys",
+        "/Home/Index/2",
+    ];
+    for text in websites {
+        for data in [text.as_bytes().to_vec(), wide(text)] {
+            let (code, out) = blabs(&["--list"], &file("website", &data));
+            assert_eq!(code, 0, "{text}\n{out}");
+        }
+    }
+    let homes = [
+        "file:///home/kim/x.c",
+        "-I/home/kim/include",
+        "/rustc/library/core/src/str.rs/home/kim/x.rs",
+        "/mnt/home/kim/x.c",
+        "wss:///home/kim/x.c",
+        "https://docs.rs/index.html#eof/home/kim/x.c",
+        "https://docs.rs/url/home/kim/.cargo/x.rs",
+        "https://docs.rs/url/Users/kim/x.c",
+        "C:/msys64/home/kim/x.c",
+        "/Volumes/Work/Users/kim/x.c",
+        "https://quad9.net/home/sam/", // Yours counts anywhere.
+        "/v1/users/sam/keys",
+    ];
+    for text in homes {
+        for data in [text.as_bytes().to_vec(), wide(text)] {
+            let (code, out) = blabs(&["--list"], &file("home", &data));
+            assert_eq!(code, 1, "{text}\n{out}");
+        }
+    }
+}

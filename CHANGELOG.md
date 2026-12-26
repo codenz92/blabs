@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Web addresses, like `quad9.net/home/privacy/`, are no longer taken for someone's home folder. Apps built with Electron have that one in them.
+
 ## 0.2.0
 
 - Checks whole folders.
