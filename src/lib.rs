@@ -1,5 +1,12 @@
-//! Looks through the raw bytes of a file for things that identify who built it.
+//! Looks through the raw bytes of files for things that identify who built them.
 
+mod gzip;
+mod inflate;
+mod look;
+mod tar;
+mod zip;
+
+pub use look::{hide, look, Found, Place, Report};
 use std::{ops::Range, thread};
 
 /// Printed in place of anything private. Always the same width, so it doesn't give away the length.
@@ -55,6 +62,8 @@ const KEYS: [(&str, &str, usize, &[u8]); 16] = [
     ("GitLab", "glpat-", 20, b"_-"),
 ];
 
+const TOO_COMMON: &str = "too short or common to mean anything";
+
 /// What to look for.
 #[derive(Default)]
 pub struct Me {
@@ -63,6 +72,8 @@ pub struct Me {
     pub computers: Vec<String>,
     pub emails: Vec<String>,
     pub also: Vec<String>,
+    /// Kinds there was something to look for, but no point, and why.
+    pub skipped: Vec<(Kind, &'static str)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,16 +106,33 @@ impl Me {
     pub fn new(username: Option<String>, names: Vec<String>, computers: Vec<String>, emails: Vec<String>) -> Me {
         let username = username.filter(|n| !n.is_empty());
         let same = |a: &str| username.as_deref().is_some_and(|u| u.eq_ignore_ascii_case(a));
-        let names = names.into_iter().filter(|n| n.len() > 2 && !common(n) && !same(n)).collect();
+        let mut skipped = Vec::new();
+        if names.iter().any(|n| same(n)) {
+            skipped.push((Kind::Name, "it's the same as your username"));
+        } else if names.iter().any(|n| !n.is_empty()) {
+            skipped.push((Kind::Name, TOO_COMMON));
+        }
+        if computers.iter().any(|c| !c.is_empty()) {
+            skipped.push((Kind::Computer, TOO_COMMON));
+        }
+        let private = |e: &String| e.ends_with("noreply.github.com");
+        if emails.iter().any(private) {
+            skipped.push((Kind::Email, "yours is already private"));
+        }
+        if username.as_deref().is_some_and(|n| !searchable(n)) {
+            skipped.push((Kind::Username, TOO_COMMON));
+        }
+        let names = names.into_iter().filter(|n| searchable(n) && !same(n)).collect();
         let computers = computers.into_iter().map(|c| c.strip_suffix(".local").unwrap_or(&c).to_string());
-        let computers = computers.filter(|c| c.len() > 2 && !common(c)).collect();
-        let emails = emails.into_iter().filter(|e| e.contains('@') && !e.ends_with("noreply.github.com")).collect();
-        Me { names: unique(names), computers: unique(computers), emails: unique(emails), username, also: Vec::new() }
+        let computers = computers.filter(|c| searchable(c)).collect();
+        let emails = emails.into_iter().filter(|e| e.contains('@') && !private(e)).collect();
+        let (names, computers, emails) = (unique(names), unique(computers), unique(emails));
+        Me { username, names, computers, emails, also: Vec::new(), skipped }
     }
 
     /// The username, unless it's a word like "admin" that would be found in every program.
     pub fn searchable_username(&self) -> Option<&str> {
-        self.username.as_deref().filter(|n| n.len() > 2 && !common(n))
+        self.username.as_deref().filter(|n| searchable(n))
     }
 }
 
@@ -348,14 +376,31 @@ fn whole_word(data: &[u8], range: &Range<usize>, wide: bool) -> bool {
 fn find<'a>(data: &'a [u8], text: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
     let text = text.as_bytes();
     let last = if text.is_empty() { 0 } else { (data.len() + 1).saturating_sub(text.len()) };
-    let first = text.first().map_or(0, u8::to_ascii_lowercase);
+    // Nearly all of a file is nothing like `text`. So rule out 64 places at once, by their first two letters.
+    // Setting this bit makes capitals small. It muddles some symbols too, but whatever is left is checked properly.
+    const SMALL: u8 = 0x20;
+    let maybe = move |at: usize| match (text, data.get(at..at + 65)) {
+        (&[a, b, ..], Some(d)) => {
+            let same = |i: usize| (d[i] | SMALL == a | SMALL) & (d[i + 1] | SMALL == b | SMALL);
+            (0..64).fold(false, |any, i| any | same(i))
+        }
+        _ => true,
+    };
     (0..last)
-        .filter(move |&i| data[i].to_ascii_lowercase() == first && data[i..i + text.len()].eq_ignore_ascii_case(text))
+        .step_by(64)
+        .filter(move |&at| maybe(at))
+        .flat_map(move |at| at..last.min(at + 64))
+        .filter(move |&i| data[i..i + text.len()].eq_ignore_ascii_case(text))
         .map(move |i| i..i + text.len())
 }
 
 fn ends_path(b: &u8) -> bool {
     *b <= b' ' || *b == 0x7f || b"\"'`<>|*?;,()[]{}".contains(b)
+}
+
+/// Whether finding this would mean anything.
+fn searchable(text: &str) -> bool {
+    text.len() > 2 && !common(text)
 }
 
 fn common(text: &str) -> bool {

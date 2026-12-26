@@ -24,6 +24,8 @@ It looks for:
 - API keys and private keys: AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm, PEM
 - anything else you ask for, with `--also "project name"`
 
+Give it a program, or a folder to check everything in it. A Mac app is a folder. It opens `.zip`, `.tar` and `.gz`, and ones inside each other, whatever they're called: `.jar`, `.apk`, `.ipa`, `.tgz`. File names are checked too, and so is the username a tar keeps of whoever packed it.
+
 It works out who you are from your computer, and sends nothing anywhere. (On a work PC, Windows itself may ask your company's server for your name.) Private things are starred out, so you can share the output. Use `--show` to see them. File names you type are printed as they are.
 
 ## Install
@@ -62,13 +64,13 @@ A key has to come out of the source code. If the program was ever shared, replac
 
 ## Use it in a script
 
-It exits with 0 if nothing was found, 1 if something was, and 2 if it couldn't check. Build servers have a different username, so pass yours with `--user` and the rest with `--also`.
+It exits with 0 if nothing was found, 1 if something was, and 2 if it couldn't check everything. Build servers have a different username, so pass yours with `--user` and the rest with `--also`.
 
 Other people's emails are listed but don't count, because most come from libraries.
 
 ## What it can't see
 
-- Anything compressed or encrypted, including most installers and archives. Unpack them first.
+- Anything encrypted, or packed some other way, including `.xz`, `.7z`, `.dmg` and most installers. It tells you when it finds one of the common kinds, so you can unpack it first.
 - Passwords, and keys with no recognisable start.
 - Your name in another form, like a nickname. Use `--also` for those.
 - Usernames and computer names like `admin` or `Mac`. They're too common to mean anything, so it skips them and says so.

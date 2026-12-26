@@ -132,6 +132,19 @@ fn common_words_are_not_searched_for() {
 }
 
 #[test]
+fn says_why_something_is_skipped() {
+    let why = |me: Me, kind| me.skipped.iter().find(|(k, _)| *k == kind).map(|(_, why)| *why);
+    let list = |s: &str| vec![s.to_string()];
+    let private = "1+sam@users.noreply.github.com";
+    let me = || Me::new(Some("sam".into()), list("Sam"), list("Mac.local"), list(private));
+    assert_eq!(why(me(), Kind::Name), Some("it's the same as your username"));
+    assert_eq!(why(me(), Kind::Computer), Some(TOO_COMMON));
+    assert_eq!(why(me(), Kind::Email), Some("yours is already private"));
+    assert_eq!(why(me(), Kind::Username), None);
+    assert!(Me::new(None, vec![], vec![], vec![]).skipped.is_empty());
+}
+
+#[test]
 fn survives_anything() {
     const NOISE: &[u8] = b"@./\\sam-:Uers\0\xe2\x96 -B";
     assert!(scan(b"", &sam()).is_empty() && scan(b"s", &sam()).is_empty());
@@ -143,5 +156,60 @@ fn survives_anything() {
     };
     for len in 0..3000 {
         scan(&(0..len % 200).map(|_| noise()).collect::<Vec<u8>>(), &sam());
+    }
+}
+
+/// Text, and what Python's zlib makes of it: `c = zlib.compressobj(9, 8, -15); c.compress(text) + c.flush()`.
+fn deflated() -> (Vec<u8>, Vec<u8>) {
+    let text: String = (0..40).map(|i| format!("{i}: /Users/sam/dev/moth/file{}.c\n", i * 7919 % 1000)).collect();
+    let packed = "7dd3414a45310c85e1b9ab7005b649da26711f6f01a257147c085e71fdf6dc79ce383f043e92fefcd86ee7f173b6f3e5dede\
+    8ebf76fffefd68ef9f5f477f7a7d907a9c923bd03a088b1d581df8f41d8c3a58be7630eb60e6dcc122818c1d781d0cb31d44\
+    1dd8d41d641da80ba07a5d485e94c4523a2c85602a2c8560e600a610cd58d014c2e9014e219edee129047429408588ce0151\
+    21a463815409a9054895906a5ee7c94805a64a4cc560aac474825409693a489590468254096908489590ba815409e99a2035\
+    423a1da446484780d408e9e8d7cb135253901a21d5015323a6b2606acc14a44648016a043415a0966c0540ff01";
+    let packed = (0..packed.len()).step_by(2).map(|i| u8::from_str_radix(&packed[i..i + 2], 16).unwrap()).collect();
+    (text.into_bytes(), packed)
+}
+
+#[test]
+fn unpacks_every_kind_of_block() {
+    let (text, packed) = deflated();
+    assert_eq!(inflate::inflate(&packed, text.len()), Ok((text, packed.len())));
+    // Not compressed, and compressed with the built-in codes.
+    assert_eq!(inflate::inflate(b"\x01\x03\0\xfc\xffsam and more", 3), Ok((b"sam".to_vec(), 8)));
+    assert_eq!(inflate::inflate(b"\x4b\x4c\x84\x01\0 and more", 10), Ok((vec![b'a'; 10], 5)));
+}
+
+#[test]
+fn unpacking_survives_anything() {
+    let (text, packed) = deflated();
+    assert_eq!(inflate::inflate(&packed, text.len() - 1), Err(inflate::TOO_BIG));
+    for len in 0..packed.len() {
+        assert_eq!(inflate::inflate(&packed[..len], text.len()), Err("damaged"), "cut to {len}");
+    }
+    for bit in 0..packed.len() * 8 {
+        let mut broken = packed.clone();
+        broken[bit / 8] ^= 1 << (bit % 8);
+        assert!(!inflate::inflate(&broken, 5000).is_ok_and(|(out, _)| out.len() > 5000));
+    }
+}
+
+#[test]
+fn hides_private_things_in_file_names() {
+    let hide = |name| look::hide(name, &sam());
+    assert_eq!(hide("Users/sam/dev/x.c"), "Users/*****/dev/x.c");
+    assert_eq!(hide("home/kim/Sam Doe.txt"), "home/*****/*****.txt");
+    assert_eq!(hide("mail/kim@corp.test"), "mail/*****@corp.test");
+    assert_eq!(hide("Contents/MacOS/app"), "Contents/MacOS/app");
+}
+
+#[test]
+fn finds_text_wherever_it_starts() {
+    for at in 0..200 {
+        let data = [vec![b'.'; at], b"/uSERS/sam/x".to_vec(), vec![b'.'; 200 - at]].concat();
+        assert_eq!(find(&data, "/Users/").map(|r| r.start).collect::<Vec<_>>(), [at]);
+        assert_eq!(find(&data[..at + 7], "/Users/").count(), 1);
+        assert_eq!(find(&data[..at + 6], "/Users/").count(), 0);
+        assert_eq!(find(&data, "U").count(), 1);
     }
 }

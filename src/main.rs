@@ -1,13 +1,22 @@
 mod me;
 
-use blabs::{Kind, Me};
-use std::{env, ffi::OsString, fs, process::ExitCode};
+use blabs::{Found, Kind, Me, Place};
+use std::{
+    env,
+    ffi::OsStr,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 const HELP: &str = "\
 Finds what a program gives away about whoever built it: your username, home
 folder, real name, computer name and email, and any keys left inside.
 
-usage: blabs [options] <file>...
+usage: blabs [options] <file or folder>...
+
+Everything in a folder is checked. It opens .zip, .tar and .gz, and anything
+else that's really one of those, like .jar, .apk and .ipa.
 
   --list         show every place, not only the counts
   --show         don't hide private things
@@ -15,7 +24,7 @@ usage: blabs [options] <file>...
   --user <name>  look for this username instead of yours
   --help, --version
 
-exit code: 0 nothing found, 1 something found, 2 could not check
+exit code: 0 nothing found, 1 something found, 2 could not check everything
 Emails that aren't yours are listed but don't count, most come from libraries.";
 
 fn main() -> ExitCode {
@@ -44,17 +53,20 @@ fn main() -> ExitCode {
         }
     }
     if files.is_empty() {
-        return fail("no file given, try --help");
+        return fail("no file or folder given, try --help");
     }
 
     let me = Me { also, ..me::look_up(user) };
     let (mut found, mut failed) = (false, false);
     for (i, file) in files.iter().enumerate() {
         if files.len() > 1 {
-            println!("{}{}", if i > 0 { "\n" } else { "" }, file.to_string_lossy());
+            print(format!("{}{}\n", if i > 0 { "\n" } else { "" }, file.to_string_lossy()));
         }
         match check(file, &me, list, show) {
-            Ok(hit) => found |= hit,
+            Ok((hit, missed)) => {
+                found |= hit;
+                failed |= missed;
+            }
             Err(e) => {
                 eprintln!("blabs: {}: {e}", file.to_string_lossy());
                 failed = true;
@@ -64,55 +76,104 @@ fn main() -> ExitCode {
     ExitCode::from(if failed { 2 } else { found as u8 })
 }
 
-fn check(file: &OsString, me: &Me, list: bool, show: bool) -> std::io::Result<bool> {
-    let hits = blabs::scan(&fs::read(file)?, me);
-    let unknown = |missing: bool| missing.then_some("not checked, don't know yours, use --also");
-    let username = match &me.username {
-        Some(_) if me.searchable_username().is_none() => Some("not checked, too common a word"),
-        name => unknown(name.is_none()),
+/// Whether anything was found, and whether anything couldn't be checked.
+fn check(file: &OsStr, me: &Me, list: bool, show: bool) -> io::Result<(bool, bool)> {
+    let report = blabs::look(Path::new(file), me)?;
+    // Names inside a file can be private too, and a zip from somewhere else can have anything in them.
+    let name = |name: &str| safe(&if show { name.to_string() } else { blabs::hide(name, me) });
+    const ENOUGH: usize = 10;
+    for (inside, why) in report.missed.iter().take(ENOUGH) {
+        let slash = if inside.is_empty() { "" } else { "/" };
+        eprintln!("blabs: {}{slash}{}: {why}", file.to_string_lossy(), name(inside));
+    }
+    if report.missed.len() > ENOUGH {
+        eprintln!("blabs: and {} more", report.missed.len() - ENOUGH);
+    }
+
+    let mut out = Vec::new();
+    // Why there's nothing to look for, if there isn't.
+    let unknown = |kind: Kind, missing: bool| {
+        let why = me.skipped.iter().find(|(k, _)| *k == kind).map_or("don't know yours, use --also", |(_, why)| why);
+        missing.then(|| format!("not checked, {why}"))
     };
     let mut rows = vec![
         (Kind::Home, "home folders", None),
-        (Kind::Username, "username", username),
-        (Kind::Name, "real name", unknown(me.names.is_empty())),
-        (Kind::Computer, "computer name", unknown(me.computers.is_empty())),
-        (Kind::Email, "your email", unknown(me.emails.is_empty())),
+        (Kind::Username, "username", unknown(Kind::Username, me.searchable_username().is_none())),
+        (Kind::Name, "real name", unknown(Kind::Name, me.names.is_empty())),
+        (Kind::Computer, "computer name", unknown(Kind::Computer, me.computers.is_empty())),
+        (Kind::Email, "your email", unknown(Kind::Email, me.emails.is_empty())),
         (Kind::Key, "keys", None),
         (Kind::OtherEmail, "other emails", None),
     ];
     if !me.also.is_empty() {
         rows.insert(6, (Kind::Also, "also", None));
     }
+    if report.is_folder || report.inside > 0 {
+        writeln!(out, "{:<15}{}", "looked in", count(report.inside, "file"))?;
+    }
     for (kind, label, not_checked) in rows {
-        let these: Vec<_> = hits.iter().filter(|h| h.kind == kind).collect();
-        println!("{label:<15}{}", not_checked.map_or_else(|| places(these.len()), String::from));
-        for h in these.iter().filter(|_| list) {
-            println!("  {:#010x}  {}", h.offset, if show { &h.text } else { &h.masked });
+        let these: Vec<_> = report.found.iter().filter(|f| f.hit.kind == kind).collect();
+        let places = if these.is_empty() { "none".into() } else { count(these.len(), "place") };
+        writeln!(out, "{label:<15}{}", not_checked.unwrap_or(places))?;
+        let mut last = "";
+        for Found { file, place, hit } in these.into_iter().filter(|_| list) {
+            if file != last {
+                writeln!(out, "  {}", name(file))?;
+                last = file;
+            }
+            let indent = if file.is_empty() { "" } else { "  " };
+            match place {
+                Place::Name => writeln!(out, "  {indent}in its name")?,
+                Place::Owner => writeln!(out, "  {indent}as its owner")?,
+                Place::Inside => writeln!(
+                    out,
+                    "  {indent}{:#010x}  {}",
+                    hit.offset,
+                    safe(if show { &hit.text } else { &hit.masked })
+                )?,
+            }
         }
     }
+    if !report.missed.is_empty() {
+        writeln!(out, "{:<15}{}", "couldn't check", count(report.missed.len(), "file"))?;
+    }
 
-    let any = |test: fn(&blabs::Hit) -> bool| hits.iter().any(test);
+    let any = |test: fn(&blabs::Hit) -> bool| report.found.iter().any(|f| test(&f.hit));
+    let this = if report.is_folder { "this folder" } else { "this file" };
     let result = match (any(|h| h.yours && h.kind != Kind::Key), any(|h| h.kind == Kind::Key)) {
-        (true, true) => "this file knows who you are, and has a key in it",
-        (true, false) => "this file knows who you are",
-        (false, true) => "this file has a key in it",
-        _ if any(|h| h.kind == Kind::Home) => "this file knows who somebody is",
-        _ => "nothing found",
+        (true, true) => format!("{this} knows who you are, and has a key in it"),
+        (true, false) => format!("{this} knows who you are"),
+        (false, true) => format!("{this} has a key in it"),
+        _ if any(|h| h.kind == Kind::Home) => format!("{this} knows who somebody is"),
+        _ if !report.missed.is_empty() => "nothing found, but not everything was checked".into(),
+        _ => "nothing found".into(),
     };
-    println!("{:<15}{result}", "result");
-    Ok(any(|h| h.kind != Kind::OtherEmail))
+    writeln!(out, "{:<15}{result}", "result")?;
+    print(out);
+    Ok((any(|h| h.kind != Kind::OtherEmail), !report.missed.is_empty()))
 }
 
-fn places(n: usize) -> String {
-    match n {
-        0 => "none".into(),
-        1 => "1 place".into(),
-        n => format!("{n} places"),
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Without anything that could make a terminal do something other than print it.
+fn safe(text: &str) -> String {
+    text.replace(char::is_control, "?")
+}
+
+/// It's fine if nothing is listening any more. `head` stops once it has enough.
+fn print(text: impl AsRef<[u8]>) {
+    if let Err(e) = io::stdout().write_all(text.as_ref()) {
+        if e.kind() != io::ErrorKind::BrokenPipe {
+            eprintln!("blabs: {e}");
+            std::process::exit(2);
+        }
     }
 }
 
 fn say(text: &str) -> ExitCode {
-    println!("{text}");
+    print(format!("{text}\n"));
     ExitCode::SUCCESS
 }
 
