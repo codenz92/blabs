@@ -30,6 +30,31 @@ It works out who you are from your computer, and sends nothing anywhere. (On a w
 
 ## Install
 
+macOS:
+
+```
+curl -L https://github.com/codenz92/blabs/releases/latest/download/blabs-macos.tar.gz | tar xz blabs
+```
+
+Linux, with `arm64` in place of `x86_64` if that's what you have:
+
+```
+curl -L https://github.com/codenz92/blabs/releases/latest/download/blabs-linux-x86_64.tar.gz | tar xz blabs
+```
+
+Windows, in PowerShell:
+
+```
+curl.exe -LO https://github.com/codenz92/blabs/releases/latest/download/blabs-windows.zip
+tar -xf blabs-windows.zip blabs.exe
+```
+
+That puts `blabs` in the folder you're in. Run it with `./blabs`, or move it somewhere in your `PATH`.
+
+The same files are on the [releases page](https://github.com/codenz92/blabs/releases/latest), but macOS and Windows may warn you about ones you download in a browser, because they aren't signed by a registered developer. GitHub builds them from this code, and `gh attestation verify blabs-macos.tar.gz --repo codenz92/blabs` checks that.
+
+Or build it yourself, with Rust:
+
 ```
 cargo install --git https://github.com/codenz92/blabs
 ```
