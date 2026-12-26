@@ -1,0 +1,80 @@
+# blabs
+
+Finds what a program gives away about you before you ship it.
+
+```
+$ blabs --list target/release/myapp
+home folders   1 place
+  0x00042f6c  /Users/█████/.cargo/registry/src/some-crate/lib.rs
+username       none
+real name      none
+computer name  1 place
+  0x00051a20  built on █████
+your email     none
+keys           1 place
+  0x00051b08  token=ghp_█████
+other emails   none
+result         this file knows who you are, and has a key in it
+```
+
+It looks for:
+
+- home folder paths, which contain your username
+- your username, real name, computer name and git email
+- API keys and private keys: AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm, PEM
+- anything else you ask for, with `--also "project name"`
+
+It works out who you are from your computer, and sends nothing anywhere. (On a work PC, Windows itself may ask your company's server for your name.) Private things are blacked out, so you can share the output. Use `--show` to see them. File names you type are printed as they are.
+
+## Install
+
+```
+cargo install --git https://github.com/codenz92/blabs
+```
+
+It has no dependencies. Every push is tested on macOS, Linux and Windows.
+
+## Fix what it finds
+
+Compilers write source paths into programs, for things like crash messages. Stripping the program doesn't remove those.
+
+Rust:
+
+```
+RUSTFLAGS="--remap-path-prefix $HOME=~" cargo build --release
+```
+
+Rust, in PowerShell:
+
+```
+$env:RUSTFLAGS = "--remap-path-prefix $HOME=~"; cargo build --release
+```
+
+C, with clang or gcc:
+
+```
+cc -ffile-prefix-map=$HOME=~ ...
+```
+
+Then run `blabs` again. The first time it was run on its own release build, it found four paths.
+
+A key has to come out of the source code. If the program was ever shared, replace the key too.
+
+## Use it in a script
+
+It exits with 0 if nothing was found, 1 if something was, and 2 if it couldn't check. Build servers have a different username, so pass yours with `--user` and the rest with `--also`.
+
+Other people's emails are listed but don't count, because most come from libraries.
+
+## What it can't see
+
+- Anything compressed or encrypted, including most installers and archives. Unpack them first.
+- Passwords, and keys with no recognisable start.
+- Your name in another form, like a nickname. Use `--also` for those.
+- Usernames and computer names like `admin` or `Mac`. They're too common to mean anything, so it skips them and says so.
+
+"Nothing found" doesn't mean the file is anonymous.
+
+## License
+
+MIT

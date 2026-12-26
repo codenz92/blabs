@@ -1,0 +1,13 @@
+[package]
+name = "blabs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Finds what a program gives away about whoever built it"
+license = "MIT"
+repository = "https://github.com/codenz92/blabs"
+keywords = ["privacy", "security", "binary", "cli"]
+categories = ["command-line-utilities"]
+
+[profile.release]
+strip = true

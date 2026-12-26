@@ -1,0 +1,34 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets
+
+      # Wine can't stand in for a real Windows account, so give this one a name and look for it.
+      - name: Finds the full name of a Windows account
+        if: runner.os == 'Windows'
+        run: |
+          Set-LocalUser -Name $env:USERNAME -FullName "Sam Doe"
+          Set-Content -Path name.bin -Value "made by Sam Doe"
+          $out = cargo run -q -- name.bin | Out-String
+          $out
+          if ($out -notmatch "real name\s+1 place") { throw "the full name was not found" }
+          exit 0
+
+      - name: The fix in the README works
+        if: runner.os == 'Windows'
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix $HOME=~"
+          cargo build --release --locked
+          & target/release/blabs.exe --list target/release/blabs.exe
+          exit $LASTEXITCODE
